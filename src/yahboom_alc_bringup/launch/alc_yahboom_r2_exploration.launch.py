@@ -204,6 +204,7 @@ def generate_launch_description():
         name="ekf_filter_node",
         output="screen",
         prefix=ekf_launch_prefix,
+        exec_name="ekf_node",  # launch log label; otherwise the prefix's "nice"
         parameters=[rtabmap_common.ekf_params_file()],
         remappings=[("/odometry/filtered", "/odom")],
     )
