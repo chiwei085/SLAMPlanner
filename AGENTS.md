@@ -21,15 +21,15 @@ Run from the repo root in a shell that has sourced
 find src -name '*.cpp' -o -name '*.hpp' | grep -v include/rik_sd | xargs clang-format -i
 
 # Build (slow on the Jetson; never run two colcon builds in this workspace at once)
-colcon build --packages-select alc_planner yahboom_alc_bringup yahboom_r2_teleop
+colcon build --packages-select alc_planner yahboom_r2_mapping yahboom_alc_bringup yahboom_r2_teleop
 
 # Test: explicitly build test binaries first; daily builds disable them.
-colcon build --packages-select alc_planner yahboom_alc_bringup yahboom_r2_teleop \
+colcon build --packages-select alc_planner yahboom_r2_mapping yahboom_alc_bringup yahboom_r2_teleop \
   --cmake-args -GNinja -DBUILD_TESTING=ON \
   -DCMAKE_JOB_POOLS=compile=2 -DCMAKE_JOB_POOL_COMPILE=compile
 source install/setup.bash
 # test-result exits nonzero on failures
-colcon test --packages-select alc_planner yahboom_alc_bringup yahboom_r2_teleop
+colcon test --packages-select alc_planner yahboom_r2_mapping yahboom_alc_bringup yahboom_r2_teleop
 colcon test-result --verbose
 
 # Launch files: parse only, does not start the robot

@@ -216,9 +216,7 @@ alc_planner:
     navigation_timeout_sec: 120.0
     # An Ackermann car cannot turn on the spot.
     spin_at_target: false
-    # rtabmap runs without a namespace.
-    map_data_topic: "/mapData"
-    info_topic: "/info"
+    # map_data_topic and info_topic are set by the launch from yahboom_r2_mapping.
     map_topic: "/map"
     planner_event_topic: "/planner/events"
 

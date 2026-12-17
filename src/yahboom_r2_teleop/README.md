@@ -1,7 +1,7 @@
 # Yahboom R2 Teleop Mapping
 
-Joystick-only chassis control with the same RGB-D RTAB-Map mapping pipeline and
-the RViz profile of `yahboom_alc_bringup` (`alc_r2_exploration.rviz`). This package does not start
+Joystick-only chassis control with the RGB-D RTAB-Map mapping layer and RViz
+profile of `yahboom_r2_mapping` (`r2_mapping.rviz`). This package does not start
 Nav2, ALC-Planner, frontier exploration, costmaps, or autonomous safety/recovery
 nodes.
 
@@ -18,7 +18,7 @@ ros2 launch yahboom_r2_teleop r2_teleop_mapping.launch.py camera_mode:=astra
 Like the exploration launch, this defaults to `camera_mode:=dual` (high Astra +
 low RealSense D455); `camera_mode:=astra` is the original single low Astra.
 Cameras, mount poses (`astra_*` / `d455_*`), and RGB-D sync come from
-`yahboom_alc_bringup/launch/dual_rgbd_cameras.launch.py`. The RViz profile shows
+`yahboom_r2_mapping/launch/dual_rgbd_cameras.launch.py`. The RViz profile shows
 both cameras' images; the D455 panels stay empty in astra mode.
 
 Press START (Linux joystick button 11) once to enable driving and once again to

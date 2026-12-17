@@ -1,6 +1,5 @@
 import json
 import os
-import sys
 
 import yaml
 from ament_index_python.packages import get_package_share_directory
@@ -17,9 +16,8 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+from yahboom_r2_mapping import rtabmap_common
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import rtabmap_common  # noqa: E402  (sibling module, see its docstring)
 
 def launch_lidar(context, *args, **kwargs):
     rplidar_type = LaunchConfiguration("rplidar_type").perform(context)
@@ -104,6 +102,7 @@ def launch_planner_runtime_logger(context, *args, **kwargs):
 
 def generate_launch_description():
     yahboom_alc_share = get_package_share_directory("yahboom_alc_bringup")
+    mapping_share = get_package_share_directory("yahboom_r2_mapping")
     yahboom_bringup_share = get_package_share_directory("yahboomcar_bringup")
     yahboom_description_share = get_package_share_directory("yahboomcar_description")
 
@@ -198,16 +197,7 @@ def generate_launch_description():
         parameters=[imu_filter_config],
     )
 
-    ekf_node = Node(
-        package="robot_localization",
-        executable="ekf_node",
-        name="ekf_filter_node",
-        output="screen",
-        prefix=ekf_launch_prefix,
-        exec_name="ekf_node",  # launch log label; otherwise the prefix's "nice"
-        parameters=[rtabmap_common.ekf_params_file()],
-        remappings=[("/odometry/filtered", "/odom")],
-    )
+    ekf_node = rtabmap_common.ekf_node(ekf_launch_prefix)
 
     rviz_node = Node(
         package="rviz2",
@@ -223,7 +213,7 @@ def generate_launch_description():
     # Inherits this file's launch configurations (fps, qos, mount poses).
     dual_rgbd_cameras = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
-            os.path.join(yahboom_alc_share, "launch", "dual_rgbd_cameras.launch.py")
+            os.path.join(mapping_share, "launch", "dual_rgbd_cameras.launch.py")
         ),
         launch_arguments={
             "sync_start_delay_sec": LaunchConfiguration("tf_warmup_delay_sec"),
@@ -292,7 +282,14 @@ def generate_launch_description():
         executable="alc_planner_node",
         name="alc_planner",
         output="screen",
-        parameters=[exploration_params_file, {"nav_behavior_tree": view_bt_xml}],
+        parameters=[
+            exploration_params_file,
+            {
+                "nav_behavior_tree": view_bt_xml,
+                "map_data_topic": rtabmap_common.MAP_DATA_TOPIC,
+                "info_topic": rtabmap_common.INFO_TOPIC,
+            },
+        ],
     )
 
     frontier_explorer = Node(
@@ -362,19 +359,7 @@ def generate_launch_description():
                 default_value="2",
                 description="QoS profile used by the RTAB-Map input topics.",
             ),
-            DeclareLaunchArgument(
-                "localization",
-                default_value="false",
-                description="Launch RTAB-Map in localization mode.",
-            ),
-            DeclareLaunchArgument(
-                "map",
-                default_value="",
-                description=(
-                    "Map directory under ~/maps. Mapping: new name (default: "
-                    "<timestamp>_explore). Localization: required."
-                ),
-            ),
+            *rtabmap_common.LAUNCH_ARGUMENTS,
             DeclareLaunchArgument(
                 "enable_camera",
                 default_value="true",

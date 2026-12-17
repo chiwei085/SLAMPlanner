@@ -3,7 +3,9 @@
 ROS2 overlay workspace for Yahboom/Rosmaster R2 autonomous exploration with
 RTAB-Map, Nav2, and the ALC planner.
 
-The hardware-specific integration lives in `src/yahboom_alc_bringup`.
+The hardware-specific integration lives in `src/yahboom_alc_bringup`
+(exploration) and `src/yahboom_r2_teleop` (joystick mapping). Both build maps
+with the cameras, RTAB-Map, and EKF setup in `src/yahboom_r2_mapping`.
 `src/alc_planner` is kept as the planner package and is not used for
 Yahboom-specific bridge code.
 
@@ -19,7 +21,7 @@ git submodule update --init --recursive
 source /opt/ros/humble/setup.bash
 source ~/yahboomcar_ros2_ws/software/library_ws/install/setup.bash
 source ~/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash
-colcon build --packages-select alc_planner yahboom_alc_bringup yahboom_r2_teleop
+colcon build --packages-select alc_planner yahboom_r2_mapping yahboom_alc_bringup yahboom_r2_teleop
 source install/setup.bash
 ```
 
@@ -30,11 +32,11 @@ Explicit `--cmake-args` replace the defaults, so omit them for daily builds.
 To build and run tests explicitly in the same sourced shell:
 
 ```bash
-colcon build --packages-select alc_planner yahboom_alc_bringup yahboom_r2_teleop \
+colcon build --packages-select alc_planner yahboom_r2_mapping yahboom_alc_bringup yahboom_r2_teleop \
   --cmake-args -GNinja -DBUILD_TESTING=ON \
   -DCMAKE_JOB_POOLS=compile=2 -DCMAKE_JOB_POOL_COMPILE=compile
 source install/setup.bash
-colcon test --packages-select alc_planner yahboom_alc_bringup yahboom_r2_teleop
+colcon test --packages-select alc_planner yahboom_r2_mapping yahboom_alc_bringup yahboom_r2_teleop
 colcon test-result --verbose
 ```
 
@@ -59,13 +61,15 @@ ros2 launch yahboom_r2_teleop r2_teleop_mapping.launch.py camera_mode:=astra
 The exploration launch wires Yahboom R2 bringup, RTAB-Map mapping, Nav2,
 ALC-Planner, the cluster frontier explorer, and the R2 cmd_vel bridge. Both
 launches start the cameras themselves through
-`yahboom_alc_bringup/launch/dual_rgbd_cameras.launch.py`.
+`yahboom_r2_mapping/launch/dual_rgbd_cameras.launch.py`.
 
 Every mapping run writes its own map directory, `~/maps/<timestamp>_<explore|teleop>/`
 (or `map:=<name>`), and never reuses an existing one. It holds `rtabmap.db` and
 `session.yaml` (mode, camera, start/end time, rtabmap exit code, database
-SHA-256, and `complete`). The session is finalized when RTAB-Map exits after a
-normal Ctrl-C; `complete: false` means the database may be cut short.
+SHA-256, `complete`, and a `quality` summary read from the saved map). The
+session is finalized when RTAB-Map exits after a normal Ctrl-C;
+`complete: false` means the database may be cut short. The launch prints the
+summary as a `#` box as its last output.
 Localization needs the map explicitly:
 `localization:=true map:=<name>`. Exploration defaults to `rviz:=false`; joystick mapping defaults to
 `rviz:=true`. LiDAR is disabled by default (`rplidar_type:=none`).
@@ -84,13 +88,13 @@ unsynchronized timestamps.
 
 The D455 uses RealSense ROS **4.58.3** with librealsense **2.58.3**, built with
 `FORCE_RSUSB_BACKEND=ON`: the packaged V4L2 backend could not enumerate it on
-this Jetson. See [RealSense D455 setup](src/yahboom_alc_bringup/README.md#realsense-d455-setup-rsusb)
+this Jetson. See [RealSense D455 setup](src/yahboom_r2_mapping/README.md#realsense-d455-setup-rsusb)
 for the verified versions, SDK build, runtime library selection, and checks.
 
 Mount overrides are `astra_{x,y,z,roll,pitch,yaw}` and
 `d455_{x,y,z,roll,pitch,yaw}`, relative to `base_link` (metres/radians, positive
 pitch looks down). Empty values use the selected mode's defaults in
-[dual_rgbd_cameras.launch.py](src/yahboom_alc_bringup/launch/dual_rgbd_cameras.launch.py).
+[dual_rgbd_cameras.launch.py](src/yahboom_r2_mapping/launch/dual_rgbd_cameras.launch.py).
 Current dual-mode pitches: Astra 0.165 rad, D455 0.099 rad; D455 roll is
 -0.030 rad. 
 
@@ -106,7 +110,7 @@ started. During exploration, `rtabmap_map_tf_relay` is the sole `map -> odom`
 TF publisher at 50 Hz, deriving and caching the transform from RTAB-Map's
 `/localization_pose` and odometry. Joystick mapping uses RTAB-Map's own TF
 publisher. Both modes share the RTAB-Map and EKF settings in
-`src/yahboom_alc_bringup/launch/rtabmap_common.py`.
+`src/yahboom_r2_mapping/yahboom_r2_mapping/rtabmap_common.py`.
 
 The default integration profile is tuned for indoor use. RTAB-Map uses visual-only
 registration (`Reg/Strategy=0`), with 3D-3D estimation in dual mode and PnP in
@@ -118,9 +122,9 @@ settles for the best tier that can be planned: a goal seen along a straight
 approach, any reachable frontier, then an earlier pose of the car.
 
 Node parameters are in `src/yahboom_alc_bringup/params/`: `exploration.yaml`
-(explorer, bridge, ALC planner, logger), `nav2_rgbd_params.yaml`, and
-`ekf_r2.yaml`. `exploration_params_file` and `nav2_params_file` override the
-first two.
+(explorer, bridge, ALC planner, logger) and `nav2_rgbd_params.yaml`, which
+`exploration_params_file` and `nav2_params_file` override. The EKF parameters
+are in `src/yahboom_r2_mapping/params/ekf_r2.yaml`.
 
 Nav2 path-following commands pass through the velocity smoother and collision
 monitor to `/alc/nav_cmd_vel`, then through the bridge to the driver's

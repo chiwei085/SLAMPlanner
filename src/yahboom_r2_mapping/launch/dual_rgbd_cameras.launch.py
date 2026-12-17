@@ -112,7 +112,7 @@ def astra_nodes(context, mode):
     astra = IncludeLaunchDescription(
         XMLLaunchDescriptionSource(
             os.path.join(
-                get_package_share_directory("yahboom_alc_bringup"),
+                get_package_share_directory("yahboom_r2_mapping"),
                 "launch",
                 "astra_pro_plus_respawn.launch.xml",
             )
