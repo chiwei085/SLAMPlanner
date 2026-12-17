@@ -25,10 +25,29 @@ Press START (Linux joystick button 11) once to enable driving and once again to
 stop/disable. A one-second debounce prevents the controller's Turbo mode from
 toggling drive repeatedly.
 
-The chassis buzzer provides three distinct state cues without blocking joystick
-processing: two short beeps when teleop starts, one long beep when drive is
-enabled, and three short beeps when drive is disabled. Set the
-`buzzer_feedback` node parameter to `false` to silence these cues.
+While mapping, the operator only has to tell two states apart; neither needs a
+button press, because the operator can neither fix nor see why the map stopped.
+RTAB-Map publishes `/info` on every processed frame, moving or not.
+
+| Sound | Meaning | Car |
+| --- | --- | --- |
+| Two long beeps (0.8 s each) | **Wait**: no map update for `max_map_update_gap_sec` (10 s) | Paused; resumes by itself, ramping up from zero, with one long beep |
+| One 3 s tone | **Over**: this session cannot continue | Stopped for good; START then drives without map protection, Ctrl-C ends the session and saves the map |
+
+Over means RTAB-Map is no longer running (no `/info` publisher), no update for
+`map_lost_after_sec` (90 s), or no first update within `map_start_timeout_sec`
+(60 s). Pushing the stick while the car cannot move repeats the current sound.
+Registration failures and image quality never pause the car: in recorded teleop
+runs they recovered within 7 s by themselves, so they only appear in the map
+report. The thresholds come from past runs: gaps without an input outage
+exceeded 10 s 8 times in 47048, recovered outages lasted at most 75 s (835),
+and the first update came within 38.8 s (185 starts).
+
+Other buzzer cues: two short beeps when teleop starts, one long beep when drive
+is enabled, three short beeps when drive is disabled. The board's own
+low-battery alarm (below 9.6 V) is rapid short beeps that keep going, so the
+map sounds use only long tones. Set the `buzzer_feedback` node
+parameter to `false` to silence these cues.
 The left stick vertical axis controls speed and the right stick horizontal axis
 controls the R2 front steering command, matching Yahboom's supplied
 `yahboom_joy_R2_v2.py`. The node continuously publishes zero velocity whenever
