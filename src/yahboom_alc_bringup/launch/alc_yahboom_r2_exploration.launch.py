@@ -133,7 +133,6 @@ def generate_launch_description():
 
     use_sim_time = LaunchConfiguration("use_sim_time")
     qos = LaunchConfiguration("qos")
-    localization = LaunchConfiguration("localization")
     enable_camera = LaunchConfiguration("enable_camera")
     camera_mode = LaunchConfiguration("camera_mode")
     enable_frontier_explorer = LaunchConfiguration("enable_frontier_explorer")
@@ -253,11 +252,11 @@ def generate_launch_description():
     tf_warmup_delay_sec = LaunchConfiguration("tf_warmup_delay_sec")
 
     # Shared with teleop mapping so both modes build maps the same way.
-    rtabmap_mapping, rtabmap_localization = rtabmap_common.rtabmap_nodes(
+    rtabmap = rtabmap_common.rtabmap_session(
         rtabmap_common.rtabmap_parameters(
             camera_mode, qos, use_sim_time, publish_tf=False
         ),
-        localization,
+        "explore",
     )
 
     # Publishes map→odom TF at 50 Hz, decoupled from RTAB-Map's graph-optimization
@@ -366,6 +365,14 @@ def generate_launch_description():
                 "localization",
                 default_value="false",
                 description="Launch RTAB-Map in localization mode.",
+            ),
+            DeclareLaunchArgument(
+                "map",
+                default_value="",
+                description=(
+                    "Map directory under ~/maps. Mapping: new name (default: "
+                    "<timestamp>_explore). Localization: required."
+                ),
             ),
             DeclareLaunchArgument(
                 "enable_camera",
@@ -523,8 +530,7 @@ def generate_launch_description():
             TimerAction(
                 period=tf_warmup_delay_sec,
                 actions=[
-                    rtabmap_mapping,
-                    rtabmap_localization,
+                    rtabmap,
                     rtabmap_map_tf_relay,
                 ],
             ),

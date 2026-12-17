@@ -61,10 +61,13 @@ ALC-Planner, the cluster frontier explorer, and the R2 cmd_vel bridge. Both
 launches start the cameras themselves through
 `yahboom_alc_bringup/launch/dual_rgbd_cameras.launch.py`.
 
-Both launches default to mapping with a fresh RTAB-Map database (`-d`), which
-deletes the previous database at startup. Copy `~/.ros/rtabmap.db` before
-starting if it must be kept; `localization:=true` uses the saved database
-instead. Exploration defaults to `rviz:=false`; joystick mapping defaults to
+Every mapping run writes its own map directory, `~/maps/<timestamp>_<explore|teleop>/`
+(or `map:=<name>`), and never reuses an existing one. It holds `rtabmap.db` and
+`session.yaml` (mode, camera, start/end time, rtabmap exit code, database
+SHA-256, and `complete`). The session is finalized when RTAB-Map exits after a
+normal Ctrl-C; `complete: false` means the database may be cut short.
+Localization needs the map explicitly:
+`localization:=true map:=<name>`. Exploration defaults to `rviz:=false`; joystick mapping defaults to
 `rviz:=true`. LiDAR is disabled by default (`rplidar_type:=none`).
 
 ## Cameras

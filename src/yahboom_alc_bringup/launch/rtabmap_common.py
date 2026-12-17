@@ -6,11 +6,16 @@ yahboom_r2_teleop/r2_teleop_mapping.launch.py import it from this package's
 installed launch directory.
 """
 
+import hashlib
 import os
+import time
 
+import yaml
 from ament_index_python.packages import get_package_share_directory
-from launch.conditions import IfCondition, UnlessCondition
-from launch.substitutions import PythonExpression
+from launch.actions import OpaqueFunction, RegisterEventHandler
+from launch.conditions import IfCondition
+from launch.event_handlers import OnProcessExit
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -85,29 +90,89 @@ RTABMAP_REMAPPINGS = [
 ]
 
 
-def rtabmap_nodes(parameters, localization):
-    """Mapping (fresh database, -d) or localization against the saved one."""
+MAPS_ROOT = os.path.expanduser("~/maps")
+
+# rclcpp::shutdown() restores the SIGINT disposition rtabmap started with, and
+# the database is saved after that. Starting with SIGINT ignored keeps a second
+# Ctrl-C (or launch's own forwarded SIGINT) from killing the save halfway; the
+# first SIGINT still reaches rclcpp's handler.
+_IGNORE_REPEATED_SIGINT = "bash -c 'trap \"\" INT; exec \"$@\"' --"
+
+
+def rtabmap_session(parameters, mode):
+    """Runs RTAB-Map against a map directory under ~/maps.
+
+    Mapping (default) creates ~/maps/<map or timestamp_mode>/ and refuses to
+    reuse an existing one. localization:=true needs map:=<name>. Reads the
+    `localization` and `map` launch arguments."""
+    return OpaqueFunction(function=_rtabmap_session, args=[parameters, mode])
+
+
+def _rtabmap_session(context, parameters, mode):
+    name = LaunchConfiguration("map").perform(context)
+    common = dict(
+        package="rtabmap_slam",
+        executable="rtabmap",
+        output="screen",
+        remappings=RTABMAP_REMAPPINGS,
+        prefix=_IGNORE_REPEATED_SIGINT,
+        exec_name="rtabmap",  # launch log label; otherwise the prefix's "bash"
+    )
+    if IfCondition(LaunchConfiguration("localization")).evaluate(context):
+        if not name:
+            raise RuntimeError("localization:=true needs map:=<directory under ~/maps>")
+        database = os.path.join(MAPS_ROOT, name, "rtabmap.db")
+        if not os.path.isfile(database):
+            raise RuntimeError(f"no map database at {database}")
+        return [
+            Node(
+                parameters=[
+                    parameters,
+                    {
+                        "database_path": database,
+                        "Mem/IncrementalMemory": "False",
+                        "Mem/InitWMWithAllNodes": "True",
+                    },
+                ],
+                **common,
+            )
+        ]
+
+    map_dir = os.path.join(MAPS_ROOT, name or f"{time.strftime('%Y%m%d_%H%M%S')}_{mode}")
+    os.makedirs(map_dir)  # FileExistsError: never write into an existing map
+    database = os.path.join(map_dir, "rtabmap.db")
+    session = {
+        "mode": mode,
+        "camera_mode": LaunchConfiguration("camera_mode").perform(context),
+        "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+    }
+    _write_session(map_dir, session)
+    print(f"MAP_DIR {map_dir}", flush=True)
     mapping = Node(
-        condition=UnlessCondition(localization),
-        package="rtabmap_slam",
-        executable="rtabmap",
-        output="screen",
-        parameters=[parameters],
-        remappings=RTABMAP_REMAPPINGS,
-        arguments=["-d"],
+        parameters=[parameters, {"database_path": database}],
+        # Closing a large database can exceed launch's 5 s SIGINT->SIGTERM
+        # default; SIGTERM kills rtabmap mid-save (exit -15 in past logs).
+        sigterm_timeout="60",
+        **common,
     )
-    localization_node = Node(
-        condition=IfCondition(localization),
-        package="rtabmap_slam",
-        executable="rtabmap",
-        output="screen",
-        parameters=[
-            parameters,
-            {
-                "Mem/IncrementalMemory": "False",
-                "Mem/InitWMWithAllNodes": "True",
-            },
-        ],
-        remappings=RTABMAP_REMAPPINGS,
-    )
-    return mapping, localization_node
+
+    def finish(event, _context):
+        session["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        session["returncode"] = event.returncode
+        session["complete"] = event.returncode == 0 and os.path.isfile(database)
+        if os.path.isfile(database):
+            digest = hashlib.sha256()
+            with open(database, "rb") as f:
+                for chunk in iter(lambda: f.read(1 << 20), b""):
+                    digest.update(chunk)
+            session["database_sha256"] = digest.hexdigest()
+        _write_session(map_dir, session)
+        if not session["complete"]:
+            print(f"WARNING: map {map_dir} may be incomplete (rtabmap exit {event.returncode})", flush=True)
+
+    return [mapping, RegisterEventHandler(OnProcessExit(target_action=mapping, on_exit=finish))]
+
+
+def _write_session(map_dir, session):
+    with open(os.path.join(map_dir, "session.yaml"), "w") as f:
+        yaml.safe_dump(session, f, sort_keys=False)

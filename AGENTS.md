@@ -70,8 +70,9 @@ these: the duration ends, `no_frontier_candidate` or a perception-stall pause pe
 seconds, the launch exits, `touch <out>/STOP`, or Ctrl-C. To stop, it streams
 zero `/cmd_vel` before sending SIGINT: the R2 driver latches its last command
 and has no timeout, so never stop the car by killing processes alone.
-Afterwards it copies the planner log and `~/.ros/rtabmap.db` (with its SHA-256)
-into the output folder and prints a summary. A WARNING line means processes
+Afterwards it copies the planner log into the output folder, links the run's
+map directory (`~/maps/<ts>_explore`, whose `session.yaml` holds the database
+SHA-256) as `map`, and prints a summary. A WARNING line means processes
 survived the shutdown, so tell the user. Keep run data on the ADATA drive,
 because `/tmp` is wiped on reboot.
 

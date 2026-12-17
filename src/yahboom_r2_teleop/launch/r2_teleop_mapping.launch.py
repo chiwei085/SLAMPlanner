@@ -20,7 +20,6 @@ def generate_launch_description():
     alc_share = get_package_share_directory("yahboom_alc_bringup")
 
     use_sim_time = LaunchConfiguration("use_sim_time")
-    localization = LaunchConfiguration("localization")
     rviz = LaunchConfiguration("rviz")
     qos = LaunchConfiguration("qos")
     robot_description = ParameterValue(
@@ -28,11 +27,11 @@ def generate_launch_description():
     )
 
     # Same RTAB-Map + EKF setup as autonomous exploration (rtabmap_common).
-    rtabmap_mapping, rtabmap_localization = rtabmap_common.rtabmap_nodes(
+    rtabmap = rtabmap_common.rtabmap_session(
         rtabmap_common.rtabmap_parameters(
             LaunchConfiguration("camera_mode"), qos, use_sim_time, publish_tf=True
         ),
-        localization,
+        "teleop",
     )
 
     # camera_mode:=dual (high Astra + low D455) or astra (original low Astra).
@@ -49,6 +48,7 @@ def generate_launch_description():
         SetEnvironmentVariable("FASTDDS_BUILTIN_TRANSPORTS", "UDPv4"),
         DeclareLaunchArgument("use_sim_time", default_value="false"),
         DeclareLaunchArgument("localization", default_value="false"),
+        DeclareLaunchArgument("map", default_value="", description="Map directory under ~/maps. Mapping: new name (default: <timestamp>_teleop). Localization: required."),
         DeclareLaunchArgument("enable_camera", default_value="true"),
         DeclareLaunchArgument("camera_mode", default_value="dual", description="dual = high Astra + low D455; astra = original single low Astra."),
         DeclareLaunchArgument("rviz", default_value="true"),
@@ -71,5 +71,5 @@ def generate_launch_description():
         Node(package="yahboom_r2_teleop", executable="r2_joy_teleop", output="screen", parameters=[{"throttle_axis": ParameterValue(LaunchConfiguration("throttle_axis"), value_type=int), "steering_axis": ParameterValue(LaunchConfiguration("steering_axis"), value_type=int), "enable_button": ParameterValue(LaunchConfiguration("enable_button"), value_type=int)}]),
         Node(package="rviz2", executable="rviz2", condition=IfCondition(rviz), arguments=["-d", LaunchConfiguration("rviz_config")], output="screen"),
         cameras,
-        TimerAction(period=LaunchConfiguration("tf_warmup_delay_sec"), actions=[rtabmap_mapping, rtabmap_localization]),
+        TimerAction(period=LaunchConfiguration("tf_warmup_delay_sec"), actions=[rtabmap]),
     ])
