@@ -20,3 +20,6 @@ __pycache__/
 !/planner-log/.gitkeep
 
 /.vscode
+
+# camera calibration runs and the applied camera_mounts.yaml
+/calibration/
