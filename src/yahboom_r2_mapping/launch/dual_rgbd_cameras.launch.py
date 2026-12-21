@@ -23,6 +23,7 @@ from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
     IncludeLaunchDescription,
+    LogInfo,
     OpaqueFunction,
     TimerAction,
 )
@@ -30,39 +31,16 @@ from launch.conditions import IfCondition
 from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_xml.launch_description_sources import XMLLaunchDescriptionSource
 from launch_ros.actions import Node
+from yahboom_r2_mapping import camera_mounts
+from yahboom_r2_mapping.camera_mounts import MOUNT_DEFAULTS, POSE_AXES
 
 CAMERA_MODES = ("dual", "astra")
-POSE_AXES = ("x", "y", "z", "roll", "pitch", "yaw")
-
-# Per-mode mount defaults, (x, y, z, roll, pitch, yaw) relative to base_link.
-#
-# dual -- x: ruler, both bodies centred 2 cm behind the
-# front axle (URDF x=0.1192 -> 0.099). pitch and z: floor plane fitted in each
-# camera's own depth frame (RANSAC on bottom image rows), which
-# beats the ruler and the uncalibrated D455 IMU. z = optical
-# centre height above floor minus base_link's 0.0215. y: the TF root is not
-# the body centre -- Astra depth lens sits 2.5 cm right of its centred RGB
-# lens; d455_link is the left IR lens, half the 95 mm baseline left.
-# Roll measured < 1 deg, left at 0 (Astra; D455 see below).
-#
-# astra -- the original low mount: URDF camera_joint pose.
-MOUNT_DEFAULTS = {
-    "dual": {
-        "astra": ("0.099", "-0.025", "0.870", "0", "0.165", "0"),
-        # Floor fit: 0.193 m high, 5.7 deg down, 1.7 deg roll.
-        "d455": ("0.099", "0.0475", "0.1712", "-0.030", "0.099", "0"),
-    },
-    "astra": {
-        "astra": ("0.095117", "0", "0.09955", "0", "0.0057171", "0"),
-    },
-}
 
 
-def mount_tf(context, mode, camera, child_frame):
+def mount_tf(camera, pose, child_frame):
     args = []
-    for axis, default in zip(POSE_AXES, MOUNT_DEFAULTS[mode][camera]):
-        value = LaunchConfiguration(f"{camera}_{axis}").perform(context)
-        args += [f"--{axis}", value or default]
+    for axis, value in zip(POSE_AXES, pose):
+        args += [f"--{axis}", repr(value)]
     return Node(
         package="tf2_ros",
         executable="static_transform_publisher",
@@ -108,7 +86,7 @@ def rgbd_sync(name, rgb, info, depth, output, max_interval):
     )
 
 
-def astra_nodes(context, mode):
+def astra_nodes(mounts, depth_to_color):
     astra = IncludeLaunchDescription(
         XMLLaunchDescriptionSource(
             os.path.join(
@@ -133,18 +111,12 @@ def astra_nodes(context, mode):
             "enable_colored_point_cloud": "false",
         }.items(),
     )
-    # Astra Pro Plus factory depth->color extrinsics observed from the driver.
     optical = ("-0.5", "0.5", "-0.5", "0.5")
     return [
         astra,
-        mount_tf(context, mode, "astra", "camera_depth_frame"),
-        static_tf(
-            "camera_depth_to_color_frame",
-            ("-0.002165860891342163", "0.025120487213134767", "0.00009495562314987182"),
-            ("-0.0008345809765160083", "-0.00009292588947573677",
-             "-0.0009316844516433775", "0.9999992251396179"),
-            "camera_depth_frame", "camera_color_frame",
-        ),
+        mount_tf("astra", mounts["astra"]["pose"], "camera_depth_frame"),
+        static_tf("camera_depth_to_color_frame", [repr(v) for v in depth_to_color["xyz"]],
+                  [repr(v) for v in depth_to_color["quat"]], "camera_depth_frame", "camera_color_frame"),
         static_tf("camera_depth_to_optical_frame", ("0", "0", "0"), optical,
                   "camera_depth_frame", "camera_depth_optical_frame"),
         static_tf("camera_color_to_optical_frame", ("0", "0", "0"), optical,
@@ -202,7 +174,20 @@ def launch_cameras(context, *args, **kwargs):
     if mode not in CAMERA_MODES:
         raise ValueError(f"camera_mode must be one of {CAMERA_MODES}; got {mode!r}")
 
-    actions = astra_nodes(context, mode)
+    mounts, path, calibration = camera_mounts.resolve_from_context(context, mode)
+    if mode != "dual":
+        origin = "camera_mode astra, calibration file not used"
+    elif calibration is None:
+        origin = f"no calibration file at {path}"
+    else:
+        origin = f"{path} (calibrated {calibration.get('calibrated')}, applied {calibration.get('applied')})"
+    lines = [f"camera mounts: {origin}"] + [
+        f"  {camera}: " + " ".join(f"{a}={v:.4f}" for a, v in zip(POSE_AXES, m["pose"])) + f" [{m['source']}]"
+        for camera, m in mounts.items()
+    ]
+    depth_to_color = camera_mounts.astra_depth_to_color(mode, calibration)
+    lines.append(f"  astra depth->color: xyz {depth_to_color['xyz']} [{depth_to_color['source']}]")
+    actions = [LogInfo(msg="\n".join(lines))] + astra_nodes(mounts, depth_to_color)
     # Astra color/depth arrive up to ~1.5 frames apart at 30 fps on Jetson.
     syncs = [
         rgbd_sync(
@@ -223,7 +208,7 @@ def launch_cameras(context, *args, **kwargs):
                 period=LaunchConfiguration("d455_start_delay_sec"),
                 actions=[d455_node()],
             ),
-            mount_tf(context, mode, "d455", "d455_link"),
+            mount_tf("d455", mounts["d455"]["pose"], "d455_link"),
         ]
         syncs += [
             rgbd_sync(
@@ -267,13 +252,14 @@ def launch_cameras(context, *args, **kwargs):
 
 
 def generate_launch_description():
-    # Empty mount args fall back to the camera_mode's MOUNT_DEFAULTS.
+    # Empty mount args fall back to the calibration file (dual), then MOUNT_DEFAULTS.
     mount_args = [
         DeclareLaunchArgument(
             f"{camera}_{axis}",
             default_value="",
             description=(
-                f"{camera} mount {axis} relative to base_link (m/rad). Empty = "
+                f"{camera} mount {axis} relative to base_link (m/rad). Empty = calibration file "
+                + "(dual), else "
                 + ", ".join(
                     f"{mode}: {cams[camera][i]}"
                     for mode, cams in MOUNT_DEFAULTS.items()
@@ -315,6 +301,11 @@ def generate_launch_description():
                 "sync_start_delay_sec",
                 default_value="3.0",
                 description="Delay RGB-D sync nodes until the TF tree is up.",
+            ),
+            DeclareLaunchArgument(
+                "camera_mounts_file",
+                default_value=camera_mounts.DEFAULT_MOUNTS_FILE,
+                description="Calibrated mount poses (yahboom_r2_calibration apply); used in dual mode if present.",
             ),
             *mount_args,
             OpaqueFunction(function=launch_cameras),

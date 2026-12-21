@@ -23,6 +23,8 @@ from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
+from . import camera_mounts
+
 # Raises the EKF's scheduling priority so odom stays on time under load.
 EKF_LAUNCH_PREFIX = "nice -n -10"
 
@@ -180,10 +182,12 @@ def _rtabmap_session(context, parameters, mode):
     map_dir = os.path.join(MAPS_ROOT, name or f"{time.strftime('%Y%m%d_%H%M%S')}_{mode}")
     os.makedirs(map_dir)  # FileExistsError: never write into an existing map
     database = os.path.join(map_dir, "rtabmap.db")
+    camera_mode = LaunchConfiguration("camera_mode").perform(context)
     session = {
         "mode": mode,
-        "camera_mode": LaunchConfiguration("camera_mode").perform(context),
+        "camera_mode": camera_mode,
         "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "camera_mounts": camera_mounts.session_record(context, camera_mode),
     }
     _write_session(map_dir, session)
     mapping = Node(

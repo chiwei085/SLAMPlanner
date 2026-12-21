@@ -7,6 +7,7 @@ from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
     IncludeLaunchDescription,
+    LogInfo,
     OpaqueFunction,
     SetEnvironmentVariable,
     TimerAction,
@@ -16,7 +17,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
-from yahboom_r2_mapping import rtabmap_common
+from yahboom_r2_mapping import camera_mounts, rtabmap_common
 
 
 def launch_lidar(context, *args, **kwargs):
@@ -292,19 +293,29 @@ def generate_launch_description():
         ],
     )
 
-    frontier_explorer = Node(
-        package="yahboom_alc_bringup",
-        executable="cluster_frontier_explorer",
-        name="cluster_frontier_explorer",
-        output="screen",
-        condition=IfCondition(enable_frontier_explorer),
-        parameters=[
-            exploration_params_file,
-            {
-                "nav2_view_behavior_tree": view_bt_xml,
-            },
-        ],
-    )
+    def launch_frontier_explorer(context):
+        # The calibrated half FOV of the registered Astra depth replaces the
+        # camera_info estimate, which assumes depth across the full image width.
+        half_fov, path = camera_mounts.astra_view_half_fov(context)
+        overrides = {"nav2_view_behavior_tree": view_bt_xml}
+        if half_fov is None:
+            message = f"explorer view FOV: from camera_info (no depth_half_fov_rad in {path})"
+        else:
+            overrides.update(viewpoint_half_fov_rad=half_fov, view_camera_info_topic="")
+            message = f"explorer view FOV: half {half_fov:.4f} rad from {path}"
+        return [
+            LogInfo(msg=message, condition=IfCondition(enable_frontier_explorer)),
+            Node(
+                package="yahboom_alc_bringup",
+                executable="cluster_frontier_explorer",
+                name="cluster_frontier_explorer",
+                output="screen",
+                condition=IfCondition(enable_frontier_explorer),
+                parameters=[exploration_params_file, overrides],
+            ),
+        ]
+
+    frontier_explorer = OpaqueFunction(function=launch_frontier_explorer)
 
     r2_bridge = Node(
         package="yahboom_alc_bringup",
