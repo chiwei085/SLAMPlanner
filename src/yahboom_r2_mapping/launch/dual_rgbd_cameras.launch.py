@@ -100,6 +100,12 @@ def astra_nodes(mounts, depth_to_color):
             "camera_name": "camera",
             "enable_color": "true",
             "enable_depth": "true",
+            # rgbd_sync and RTAB-Map treat depth as pixel-aligned with colour.
+            # Unregistered, the Astra depth sat ~20 px off the colour edges at
+            # 0.65 m (dev-logs 20261221 astra_registration), and the driver's own
+            # intrinsics/extrinsics did not reproduce that offset; the device's
+            # hardware registration put the edges back on the colour outlines.
+            "depth_registration": "true",
             "color_fps": LaunchConfiguration("camera_color_fps"),
             "depth_fps": LaunchConfiguration("camera_depth_fps"),
             "ir_fps": LaunchConfiguration("camera_ir_fps"),
